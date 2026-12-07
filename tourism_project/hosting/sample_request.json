@@ -1,0 +1,19 @@
+{
+  "Age": 28,
+  "TypeofContact": "Self Enquiry",
+  "CityTier": 1,
+  "DurationOfPitch": 18,
+  "Occupation": "Salaried",
+  "Gender": "Male",
+  "NumberOfPersonVisiting": 3,
+  "NumberOfFollowups": 5,
+  "ProductPitched": "Basic",
+  "PreferredPropertyStar": 4,
+  "MaritalStatus": "Single",
+  "NumberOfTrips": 3,
+  "Passport": 1,
+  "PitchSatisfactionScore": 4,
+  "OwnCar": 1,
+  "NumberOfChildrenVisiting": 1,
+  "MonthlyIncome": 19500
+}

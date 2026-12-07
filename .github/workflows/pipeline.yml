@@ -1,0 +1,106 @@
+name: Tourism Project Pipeline
+
+on:
+  push:
+    branches:
+      - main  # Automatically triggers on push to the main branch
+
+jobs:
+
+  register-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Dependencies
+        run: pip install -r tourism_project/requirements.txt
+      - name: Validate and register the raw dataset
+        run: python tourism_project/model_building/data_registration.py
+      - name: Upload data manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-manifest
+          path: tourism_project/data/data_manifest.json
+
+  data-prep:
+    needs: register-dataset
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Dependencies
+        run: pip install -r tourism_project/requirements.txt
+      - name: Run Data Preparation
+        run: python tourism_project/model_building/prep.py
+      - name: Upload processed splits
+        uses: actions/upload-artifact@v4
+        with:
+          name: processed-data
+          path: |
+            tourism_project/data/Xtrain.csv
+            tourism_project/data/Xtest.csv
+            tourism_project/data/ytrain.csv
+            tourism_project/data/ytest.csv
+
+  model-training:
+    needs: data-prep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Dependencies
+        run: pip install -r tourism_project/requirements.txt
+      - name: Download processed splits
+        uses: actions/download-artifact@v4
+        with:
+          name: processed-data
+          path: tourism_project/data
+      - name: Start MLflow Server
+        run: |
+          nohup mlflow ui --host 0.0.0.0 --port 5000 &  # Run MLflow UI in the background
+          sleep 10  # Wait for a moment to let the server start
+      - name: Model Building
+        run: python tourism_project/model_building/train.py
+      - name: Upload trained model
+        uses: actions/upload-artifact@v4
+        with:
+          name: tourism-model
+          path: |
+            tourism_project/deployment/backend/best_tourism_model_v1.joblib
+            tourism_project/deployment/backend/model_config.json
+            tourism_project/model_building/artifacts/model_comparison.csv
+
+  deploy-hosting:
+    runs-on: ubuntu-latest
+    needs: [model-training, data-prep, register-dataset]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download trained model into the backend folder
+        uses: actions/download-artifact@v4
+        with:
+          name: tourism-model
+          path: model_artifact
+      - name: Place model next to the Flask app
+        run: |
+          cp model_artifact/deployment/backend/best_tourism_model_v1.joblib tourism_project/deployment/backend/
+          cp model_artifact/deployment/backend/model_config.json tourism_project/deployment/backend/
+      - name: Build and run backend + frontend containers on a Docker network
+        run: bash tourism_project/hosting/run_containers.sh
+      - name: Smoke-test the deployment
+        run: |
+          curl -sf http://localhost:7860/health
+          curl -sf -X POST http://localhost:7860/v1/predict \
+               -H "Content-Type: application/json" \
+               -d @tourism_project/hosting/sample_request.json
+          for i in $(seq 1 30); do curl -sf http://localhost:8501/_stcore/health && break; sleep 2; done
+      - name: Container logs
+        if: always()
+        run: |
+          docker logs tourism-backend || true
+          docker logs tourism-frontend || true
